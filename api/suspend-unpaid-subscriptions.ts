@@ -69,6 +69,12 @@ export function selectSuspensions({ failures, paid, subscriptionStatus, alreadyC
   }
   return result;
 }
+/** True when ISO time `a` is strictly earlier than `b`; compares parsed dates, not strings. */
+export function isBefore(a: string, b: string): boolean {
+  const ta = Date.parse(a);
+  const tb = Date.parse(b);
+  return Number.isFinite(ta) && Number.isFinite(tb) && ta < tb;
+}
 // ---- pure-end ----
 
 // ── helpers ──────────────────────────────────────────────────────────────
@@ -121,7 +127,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const enabled = process.env.SUSPEND_UNPAID_ENABLED === 'true';
   const emailsApproved = process.env.EMAILS_APPROVED === 'true';
   const url = new URL(req.url || '', 'http://localhost');
-  const dryRun = !enabled || url.searchParams.get('dryRun') === '1';
+  const forcedDryRun = !enabled || url.searchParams.get('dryRun') === '1';
   const redis = new Redis({ url: redisUrl, token: redisToken });
   const now = new Date();
   const windowStart = new Date(now.getTime() - LOOKBACK_DAYS * DAY_MS).toISOString();
@@ -129,14 +135,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const payments: any[] = [];
     let next = '/payments?limit=250';
+    let reachedWindowStart = false;
     for (let page = 0; page < MAX_PAGES && next; page++) {
       const data = await mollie('GET', next, apiKey);
       const batch: any[] = data._embedded?.payments || [];
       payments.push(...batch);
-      if (!batch.length || batch[batch.length - 1].createdAt < windowStart) break;
       next = data._links?.next?.href || '';
+      if (!batch.length || isBefore(batch[batch.length - 1].createdAt, windowStart) || !next) { reachedWindowStart = true; break; }
     }
-    const recent = payments.filter((p) => p.createdAt >= windowStart && p.customerId);
+    // Page cap hit before the whole window was read: payments that would protect
+    // a donor may be missing, so never cancel anything on an incomplete picture.
+    const truncated = !reachedWindowStart;
+    const dryRun = forcedDryRun || truncated;
+    if (truncated) console.warn('[suspend-unpaid] page limit reached before the window start; running as dry run');
+    const recent = payments.filter((p) => !isBefore(p.createdAt, windowStart) && p.customerId);
 
     const failures: FailedRecurring[] = recent
       .filter((p) => p.status === 'failed' && p.sequenceType === 'recurring')
@@ -206,6 +218,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({
       enabled,
       dryRun,
+      truncated,
       emailsApproved,
       failedChargesInWindow: failures.length,
       dueNow: due.length,

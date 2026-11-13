@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { selectSuspensions, type SuspendInput, type FailedRecurring, type PaidRecord } from './suspend-unpaid.ts';
+import { isBefore, selectSuspensions, type SuspendInput, type FailedRecurring, type PaidRecord } from './suspend-unpaid.ts';
 
 const NOW = new Date('2026-11-13T10:00:00Z');
 const daysAgo = (d: number) => new Date(NOW.getTime() - d * 86400000).toISOString();
@@ -62,4 +62,12 @@ test('api/suspend-unpaid-subscriptions.ts carries an identical copy of the pure 
     return text.slice(start, end);
   };
   assert.equal(grab('../../api/suspend-unpaid-subscriptions.ts'), grab('./suspend-unpaid.ts'));
+});
+
+test('isBefore compares parsed dates, not strings', () => {
+  assert.equal(isBefore('2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z'), true);
+  assert.equal(isBefore('2026-11-02T00:00:00Z', '2026-11-02T00:00:00Z'), false);
+  assert.equal(isBefore('2026-11-02T00:00:00.000Z', '2026-11-02T01:00:00+01:00'), false);
+  assert.equal(isBefore('2026-11-02T00:30:00+01:00', '2026-11-02T00:00:00Z'), true);
+  assert.equal(isBefore('garbage', '2026-11-02T00:00:00Z'), false);
 });

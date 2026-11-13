@@ -46,4 +46,10 @@ export function selectSuspensions({ failures, paid, subscriptionStatus, alreadyC
   }
   return result;
 }
+/** True when ISO time `a` is strictly earlier than `b`; compares parsed dates, not strings. */
+export function isBefore(a: string, b: string): boolean {
+  const ta = Date.parse(a);
+  const tb = Date.parse(b);
+  return Number.isFinite(ta) && Number.isFinite(tb) && ta < tb;
+}
 // ---- pure-end ----

@@ -3,6 +3,8 @@ import { Resend } from 'resend';
 const FROM = 'Level Up <no-reply@welevelup.org>';
 const LOGO_URL = 'https://welevelup.org/images/logo-email.png';
 const SITE_URL = 'https://welevelup.org';
+/** Where the failed-payment email button sends a donor: the portal, to update their payment details. */
+const FAILED_PAYMENT_BUTTON_URL = `${SITE_URL}/donor-portal`;
 
 function escapeHtml(str: string): string {
   return str
@@ -78,7 +80,7 @@ a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !im
               <img src="${LOGO_URL}" alt="Level Up Logo" width="80" style="display:inline-block;max-width:80px;margin:20px 0;" />
             </a>
           </center>
-          <p style="font-size:12px;color:#666;margin:0 0 8px;">You are receiving this email because you subscribed to Level Up's mailing list.</p>
+          <p style="font-size:12px;color:#666;margin:0 0 8px;">You're receiving this because of your monthly donation to Level Up.</p>
           <p style="font-size:12px;color:#666;margin:0 0 8px;"><strong>Our mailing address is:</strong><br>3rd Floor 86 – 90 Paul Street<br>London<br>EC2A 4NE</p>
           <p style="font-size:12px;color:#666;margin:0;"><strong>Contact us at:</strong> <a href="mailto:hello@welevelup.org" style="color:#5b4fcf;text-decoration:none;">hello@welevelup.org</a></p>
         </td></tr>
@@ -211,9 +213,9 @@ export async function sendFailedPaymentNotice({
   const html = baseTemplate(`
     <p style="margin:0 0 20px;">${greeting}</p>
     <p style="margin:0 0 20px;">We tried to process your monthly donation of <strong>£${amount}</strong> to Level Up, but the payment was unsuccessful.</p>
-    <p style="margin:0 0 20px;">This is usually caused by an expired or updated card. Mollie will automatically retry the payment over the next few days, but you can also sort it now in one click:</p>
+    <p style="margin:0 0 20px;">This is usually caused by an expired or updated card. Nothing more will be taken until the details are sorted, and you can update them in a minute:</p>
 
-    ${ctaButton(`${SITE_URL}/donate`, 'Donate again')}
+    ${ctaButton(FAILED_PAYMENT_BUTTON_URL, 'Update payment details')}
 
     <p style="margin:24px 0 8px;">Thank you for your continued support.</p>
     <p style="margin:0;">Level Up</p>

@@ -10,6 +10,8 @@ import { createMollieClient, SubscriptionStatus } from '@mollie/api-client';
 const token = Astro.url.searchParams.get('token') ?? '';
 const secret = process.env.PORTAL_SECRET ?? '';
 const apiKey = process.env.MOLLIE_API_KEY ?? '';
+// Hidden until the card-update flow is switched on.
+const cardUpdateEnabled = process.env.CARD_UPDATE_ENABLED === 'true';
 
 interface TokenPayload { email: string; customerIds?: string[]; mollieCustomerId?: string }
 
@@ -100,6 +102,17 @@ const invalid = !payload;
                   <p style="margin:0 0 20px;font-size:13px;color:#888;">Next payment: {sub.nextPaymentDate}</p>
                 )}
                 {!sub.nextPaymentDate && <p style="margin:0 0 20px;"></p>}
+                {cardUpdateEnabled && (
+                  <div style="margin:0 0 12px;">
+                    <button
+                      class="update-card-btn"
+                      data-sub-id={sub.id}
+                      data-customer-id={sub.customerId}
+                      style="background:#0C0A3E;border:2px solid #0C0A3E;color: #CCFF33 !important;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;padding:10px 20px;cursor:pointer;font-family:inherit;"
+                    >Update payment details</button>
+                    <p class="update-card-status" role="status" hidden style="margin:8px 0 0;font-size:14px;"></p>
+                  </div>
+                )}
                 <button
                   class="cancel-btn"
                   data-sub-id={sub.id}
@@ -148,6 +161,33 @@ const invalid = !payload;
         statusEl.hidden = false;
         button.disabled = false;
         button.textContent = 'Cancel donation';
+      }
+    });
+  });
+</script>
+
+<script define:vars={{ token }}>
+  document.querySelectorAll('.update-card-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const button = btn;
+      const statusEl = button.nextElementSibling;
+      button.disabled = true;
+      button.textContent = 'One moment…';
+      try {
+        const res = await fetch('/api/donor-portal/update-card', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, subscriptionId: button.dataset.subId, customerId: button.dataset.customerId }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.checkoutUrl) throw new Error();
+        window.location.href = data.checkoutUrl;
+      } catch {
+        statusEl.textContent = 'Something went wrong. Please try again or email hello@welevelup.org.';
+        statusEl.style.color = '#c0392b';
+        statusEl.hidden = false;
+        button.disabled = false;
+        button.textContent = 'Update payment details';
       }
     });
   });

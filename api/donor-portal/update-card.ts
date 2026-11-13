@@ -69,8 +69,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const redis = new Redis({ url: redisUrl, token: redisToken });
     const rateKey = `card-update-rate:${targetCustomer}`;
+    // Create the key with its TTL atomically (NX), then INCR: a crash between the two
+    // can never leave a counter without an expiry.
+    await redis.set(rateKey, 0, { nx: true, ex: RATE_LIMIT_WINDOW_SECONDS });
     const attempts = await redis.incr(rateKey);
-    if (attempts === 1) await redis.expire(rateKey, RATE_LIMIT_WINDOW_SECONDS);
     if (attempts > RATE_LIMIT_MAX) return res.status(429).json({ error: 'Too many attempts, please try again later' });
 
     const mollie = createMollieClient({ apiKey });

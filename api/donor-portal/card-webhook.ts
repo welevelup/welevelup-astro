@@ -51,7 +51,7 @@ export function decideCardUpdate(payment: CardPayment, subscription: CardSubscri
 // ---- pure-end ----
 
 const CLAIM_TTL_SECONDS = 60 * 86400;
-/** Ignore reasons that mean a paid card update was dropped, worth a log line. */
+/** Ignore reasons that mean a paid card update was dropped, worth an error log. */
 const WARN_REASONS = new Set(['stale-paid', 'incomplete-payment', 'subscription-not-owned', 'subscription-not-active']);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -98,7 +98,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const decision = decideCardUpdate(facts, subscription, new Date());
     if (decision.action === 'ignore') {
       if (WARN_REASONS.has(decision.reason)) {
-        console.warn(`[card-webhook] paid card-update ignored (${decision.reason}), subscription ${subscriptionId ?? 'unknown'}`);
+        console.error(`[card-webhook] paid card-update ignored (${decision.reason}), subscription ${subscriptionId ?? 'unknown'}`);
       }
       return res.status(200).json({ ok: true, ignored: decision.reason });
     }
@@ -114,7 +114,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     } catch (err) {
       await redis.del(claimKey).catch(() => {});
-      console.warn(`[card-webhook] mandate update failed, subscription ${decision.subscriptionId}`);
+      console.error(`[card-webhook] mandate update failed, subscription ${decision.subscriptionId}`);
       throw err;
     }
     console.log(`[card-webhook] subscription ${decision.subscriptionId} moved to new mandate`);

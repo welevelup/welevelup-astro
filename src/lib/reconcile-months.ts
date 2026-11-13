@@ -143,7 +143,7 @@ function classify(
   donor: Donor,
   month: string,
   previous: string,
-  next: string | undefined,
+  later: readonly string[],
   failuresByMonth: Map<string, Map<string, string>>,
   subs: readonly Subscription[]
 ): { reason: Reason; evidence: string } {
@@ -169,13 +169,13 @@ function classify(
   const doubled = Array.from(liveByGateway.entries()).find(([, n]) => n >= 2);
   if (doubled) return { reason: 'two-subscriptions', evidence: `Has ${doubled[1]} live subscriptions on ${gatewayName(doubled[0])}, so one may have replaced the other.` };
 
-  // A gift next month shows whether this was timing (paid late) or a missed payment.
-  const nextGifts = next ? donor.giftsByMonth.get(next) ?? [] : [];
-  if (next && looksLikeCatchUp(donor, previous, nextGifts)) {
-    return { reason: 'paid-late', evidence: `Looks like a catch-up: paid twice in ${next}, so the ${month} payment was probably collected a month late.` };
+  // Gifts in later months show whether this was timing (paid late) or a missed payment.
+  const firstLater = later.find((m) => donor.present.has(m));
+  if (firstLater && looksLikeCatchUp(donor, previous, donor.giftsByMonth.get(firstLater) ?? [])) {
+    return { reason: 'paid-late', evidence: `Looks like a catch-up: paid twice in ${firstLater}, so the ${month} payment was probably collected ${firstLater === later[0] ? 'a month ' : ''}late.` };
   }
-  if (next && nextGifts.length >= 1) return { reason: 'came-back', evidence: `Gave again in ${next} but the ${month} payment was not recovered.` };
-  const noLater = next ? '' : ' (No later month to compare.)';
+  if (firstLater) return { reason: 'came-back', evidence: `Gave again in ${firstLater} but the ${month} payment was not recovered.` };
+  const noLater = later.length ? '' : ' (No later month to compare.)';
 
   if (donor.gateway === 'paypal') {
     return { reason: 'no-failure-data', evidence: `PayPal gives no failure data, so we cannot tell why they stopped.${noLater}` };
@@ -209,7 +209,7 @@ export function reconcileMonths(input: ReconcileInput): ReconcileResult {
     const subs = donor.email ? subsByEmail.get(donor.email) ?? [] : [];
     for (let i = 1; i < months.length; i++) {
       if (donor.present.has(months[i]) || !donor.present.has(months[i - 1])) continue;
-      const { reason, evidence } = classify(donor, months[i], months[i - 1], months[i + 1], failuresByMonth, subs);
+      const { reason, evidence } = classify(donor, months[i], months[i - 1], months.slice(i + 1), failuresByMonth, subs);
       rows.push({ month: months[i], label: donor.label, email: donor.email, gateway: donor.gateway, amount: donor.amount, reason, evidence });
     }
   }

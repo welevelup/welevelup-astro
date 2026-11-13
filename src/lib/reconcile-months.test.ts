@@ -67,12 +67,13 @@ test('with no subscription info, three gifts 3 months apart are inferred as not-
 test('two gifts 3 months apart are not enough to infer quarterly giving', () => {
   const { rows } = runWide(gifts('a@x.com', ['2026-01', '2026-04']));
   assert.ok(rows.length > 0);
-  assert.ok(rows.every((r) => r.reason === 'nothing-found'));
+  assert.ok(rows.every((r) => r.reason !== 'not-monthly'));
+  assert.equal(rows.find((r) => r.month === '2026-02')?.reason, 'came-back');
 });
 
 test('a failed charge in a gap month blocks the quarterly inference', () => {
   const { rows } = runWide(gifts('a@x.com', ['2026-01', '2026-04', '2026-07']), [{ month: '2026-03', email: 'a@x.com', gateway: 'mollie' }]);
-  assert.equal(rows.find((r) => r.month === '2026-02')?.reason, 'nothing-found');
+  assert.equal(rows.find((r) => r.month === '2026-02')?.reason, 'came-back');
 });
 
 test('gifts 12 months apart are never inferred as yearly: that needs subscription data', () => {
@@ -91,7 +92,8 @@ test('a cancelled subscription blocks the quarterly inference', () => {
   const { rows } = runWide(gifts('a@x.com', ['2026-01', '2026-04', '2026-07']), [], [
     { email: 'a@x.com', gateway: 'mollie', interval: 'unknown', status: 'canceled' },
   ]);
-  assert.ok(rows.every((r) => r.reason === 'nothing-found'));
+  assert.ok(rows.every((r) => r.reason !== 'not-monthly'));
+  assert.equal(rows.find((r) => r.month === '2026-08')?.reason, 'nothing-found');
 });
 
 test('weekly or other short intervals behave like monthly: a miss is a real loss', () => {
@@ -106,7 +108,7 @@ test('a pending quarterly subscription counts as live', () => {
 
 test('irregular gaps are not mistaken for quarterly giving', () => {
   const { rows } = run(gifts('a@x.com', ['2026-01', '2026-02', '2026-05']));
-  assert.equal(rows.find((r) => r.month === '2026-03')?.reason, 'nothing-found');
+  assert.equal(rows.find((r) => r.month === '2026-03')?.reason, 'came-back');
 });
 
 test('two subscriptions on one gateway explain the gap', () => {
@@ -365,4 +367,41 @@ test('the real February shape stays paid-late: one GoCardless gift before, two o
   const wideMonths = [...thirteen, '2026-03'].slice(1);
   const out = reconcileMonths({ months: wideMonths, gifts: g, failures: [], subscriptions: [] });
   assert.equal(out.rows.find((r) => r.month === '2026-02')?.reason, 'paid-late');
+});
+
+// ── looking at ALL later months, not just the next one ──────────────────
+const wideGifts = (email: string, ms: string[], twice: string[] = [], gateway = 'mollie') =>
+  ms.flatMap((m) => (twice.includes(m) ? [gift(email, m, gateway), gift(email, m, gateway)] : [gift(email, m, gateway)]));
+
+test('missing M and M+1, double in M+2 then monthly: M is paid-late', () => {
+  const g = wideGifts('a@x.com', ['2026-01', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08'], ['2026-04']);
+  const rows = runWide(g).rows;
+  assert.equal(rows.find((r) => r.month === '2026-02')?.reason, 'paid-late');
+  assert.match(rows.find((r) => r.month === '2026-02')?.evidence ?? '', /2026-04/);
+  assert.equal(rows.length, 1);
+});
+
+test('missing M and M+1, one gift in M+2 only is came-back, naming that month', () => {
+  const rows = runWide(wideGifts('a@x.com', ['2026-01', '2026-04'])).rows.filter((r) => r.month === '2026-02');
+  assert.equal(rows[0].reason, 'came-back');
+  assert.match(rows[0].evidence, /Gave again in 2026-04/);
+});
+
+test('missing M and M+1, single gift in M+2 then monthly is came-back', () => {
+  const rows = runWide(wideGifts('a@x.com', ['2026-01', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08'])).rows;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].reason, 'came-back');
+  assert.match(rows[0].evidence, /2026-04/);
+});
+
+test('a donor who never gives again is nothing-found', () => {
+  const rows = runWide(wideGifts('a@x.com', ['2026-01'])).rows;
+  assert.equal(rows[0].month, '2026-02');
+  assert.equal(rows[0].reason, 'nothing-found');
+  assert.doesNotMatch(rows[0].evidence, /no later month/i);
+});
+
+test('a PayPal donor who never gives again is no-failure-data', () => {
+  const rows = runWide(wideGifts('a@x.com', ['2026-01'], [], 'paypal')).rows;
+  assert.equal(rows[0].reason, 'no-failure-data');
 });

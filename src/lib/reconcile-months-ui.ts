@@ -26,7 +26,7 @@ const REASON_TEXT: Record<Reason, string> = {
   'paid-late': 'Probably paid late (caught up the next month)',
   'came-back': 'Missed one payment, donor came back',
   'no-failure-data': 'PayPal gives no failure data',
-  'nothing-found': 'Nothing found (really lost)',
+  'nothing-found': 'Stopped giving (no failure found)',
 };
 
 const REASON_CHIP: Record<Reason, string> = {
@@ -184,7 +184,7 @@ function warnings(data: ReconcileResponse): string[] {
     out.push(`${g.gateway} ${why}, so its donors are missing from this picture.`);
   }
   if (data.truncated) out.push('Some gateway had more payments than we read, so older ones may be missing. Try fewer months.');
-  if (data.lookupErrors > 0) out.push(`${data.lookupErrors} donor or subscription lookup${data.lookupErrors === 1 ? '' : 's'} failed, so some reasons may say "Nothing found". Try again.`);
+  if (data.lookupErrors > 0) out.push(`${data.lookupErrors} donor or subscription lookup${data.lookupErrors === 1 ? '' : 's'} failed, so some reasons may say "Stopped giving (no failure found)". Try again.`);
   return out;
 }
 

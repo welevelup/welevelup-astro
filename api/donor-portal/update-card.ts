@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { createMollieClient, PaymentMethod, SequenceType } from '@mollie/api-client';
+import { createMollieClient, SequenceType } from '@mollie/api-client';
 import { Redis } from '@upstash/redis';
 import { createHmac, timingSafeEqual } from 'crypto';
 
@@ -15,8 +15,6 @@ const DEFAULT_SITE_URL = 'https://welevelup.org';
 /** Card-update attempts allowed per Mollie customer per hour. */
 export const RATE_LIMIT_MAX = 3;
 const RATE_LIMIT_WINDOW_SECONDS = 3600;
-/** Only methods that leave a reusable (recurring) mandate. */
-const RECURRING_METHODS = [PaymentMethod.creditcard, PaymentMethod.directdebit];
 
 export const isValidSubscriptionId = (id: string): boolean => /^sub_[A-Za-z0-9]+$/.test(id);
 
@@ -85,8 +83,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       amount: { currency: subscription.amount.currency, value: VERIFICATION_AMOUNT },
       description: 'Level Up: update payment details',
       customerId: targetCustomer,
+      // No `method`: with sequenceType 'first' Mollie's hosted checkout only offers recurring-capable methods.
       sequenceType: SequenceType.first,
-      method: RECURRING_METHODS,
       redirectUrl: `${siteUrl}/donor-portal/card-updated`,
       webhookUrl: `${siteUrl}/api/donor-portal/card-webhook`,
       metadata: { purpose: 'card-update', subscriptionId },

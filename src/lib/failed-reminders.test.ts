@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { selectReminders, type FailedCharge } from '../../api/failed-payment-reminders.ts';
+import { failedPaymentButtonUrl as reminderUrl, selectReminders, type FailedCharge } from '../../api/failed-payment-reminders.ts';
 
 const NOW = new Date('2026-11-10T10:00:00Z');
 const daysAgo = (d: number) => new Date(NOW.getTime() - d * 86400000).toISOString();
@@ -52,4 +52,13 @@ test('does not mutate its input', () => {
   const copy = JSON.parse(JSON.stringify(charges));
   run(charges);
   assert.deepEqual(charges, copy);
+});
+
+import { failedPaymentButtonUrl as noticeUrl } from './email.ts';
+
+test('the failed-payment button points to the portal only when card update is enabled', () => {
+  for (const url of [reminderUrl, noticeUrl]) {
+    assert.equal(url('true'), 'https://welevelup.org/donor-portal');
+    for (const off of [undefined, '', 'false', 'TRUE', '1']) assert.equal(url(off), 'https://welevelup.org/donate', String(off));
+  }
 });

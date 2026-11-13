@@ -3,8 +3,13 @@ import { Resend } from 'resend';
 const FROM = 'Level Up <no-reply@welevelup.org>';
 const LOGO_URL = 'https://welevelup.org/images/logo-email.png';
 const SITE_URL = 'https://welevelup.org';
-/** Where the failed-payment email button sends a donor: the portal, to update their payment details. */
-const FAILED_PAYMENT_BUTTON_URL = `${SITE_URL}/donor-portal`;
+/**
+ * Where the failed-payment button sends a donor: the portal only while card update
+ * is live (CARD_UPDATE_ENABLED === 'true'), otherwise the existing /donate page.
+ */
+export function failedPaymentButtonUrl(cardUpdateEnabled: string | undefined): string {
+  return cardUpdateEnabled === 'true' ? `${SITE_URL}/donor-portal` : `${SITE_URL}/donate`;
+}
 
 function escapeHtml(str: string): string {
   return str
@@ -213,9 +218,9 @@ export async function sendFailedPaymentNotice({
   const html = baseTemplate(`
     <p style="margin:0 0 20px;">${greeting}</p>
     <p style="margin:0 0 20px;">We tried to process your monthly donation of <strong>£${amount}</strong> to Level Up, but the payment was unsuccessful.</p>
-    <p style="margin:0 0 20px;">This is usually caused by an expired or updated card. Nothing more will be taken until the details are sorted, and you can update them in a minute:</p>
+    <p style="margin:0 0 20px;">This is usually caused by an expired or updated card. Please update your payment details so your next donation goes through:</p>
 
-    ${ctaButton(FAILED_PAYMENT_BUTTON_URL, 'Update payment details')}
+    ${ctaButton(failedPaymentButtonUrl(process.env.CARD_UPDATE_ENABLED), process.env.CARD_UPDATE_ENABLED === 'true' ? 'Update payment details' : 'Donate again')}
 
     <p style="margin:24px 0 8px;">Thank you for your continued support.</p>
     <p style="margin:0;">Level Up</p>

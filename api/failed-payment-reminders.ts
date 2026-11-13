@@ -12,8 +12,13 @@ export const config = { maxDuration: 60 };
 
 const FROM = 'Level Up <no-reply@welevelup.org>';
 const SITE_URL = 'https://welevelup.org';
-/** Where the reminder button sends a donor: the portal, to update their payment details. */
-const FAILED_PAYMENT_BUTTON_URL = `${SITE_URL}/donor-portal`;
+/**
+ * Where the failed-payment button sends a donor: the portal only while card update
+ * is live (CARD_UPDATE_ENABLED === 'true'), otherwise the existing /donate page.
+ */
+export function failedPaymentButtonUrl(cardUpdateEnabled: string | undefined): string {
+  return cardUpdateEnabled === 'true' ? `${SITE_URL}/donor-portal` : `${SITE_URL}/donate`;
+}
 const FIRST_REMINDER_DAYS = 3;
 const SECOND_REMINDER_DAYS = 7;
 const STOP_AFTER_DAYS = 14;
@@ -75,6 +80,7 @@ async function mollieGet(path: string, apiKey: string): Promise<any> {
 }
 
 function emailHtml(name: string, amount: string, stage: ReminderStage): string {
+  const cardUpdate = process.env.CARD_UPDATE_ENABLED === 'true';
   const first = escapeHtml(name ? name.split(' ')[0] : '');
   const intro = stage === 3
     ? `We tried to collect your monthly donation of <strong>£${escapeHtml(amount)}</strong> to Level Up, but the payment didn't go through.`
@@ -84,8 +90,8 @@ function emailHtml(name: string, amount: string, stage: ReminderStage): string {
 <div style="max-width:560px;margin:0 auto;background:#ffffff;padding:32px;border-radius:6px;font-size:15px;line-height:1.6;">
 <p style="margin:0 0 20px;">${first ? `Hi ${first},` : 'Hi,'}</p>
 <p style="margin:0 0 20px;">${intro} This is often an expired card, or not enough in the account on the day.</p>
-<p style="margin:0 0 20px;">If you'd like to keep supporting us, you can update your payment details in a minute:</p>
-<p style="margin:24px 0;"><a href="${FAILED_PAYMENT_BUTTON_URL}" style="display:inline-block;padding:12px 28px;background:#4930d9;color:#fffdf0;text-decoration:none;font-weight:700;border-radius:4px;">Update payment details</a></p>
+<p style="margin:0 0 20px;">If you'd like to keep supporting us, please update your payment details so your next donation goes through:</p>
+<p style="margin:24px 0;"><a href="${failedPaymentButtonUrl(process.env.CARD_UPDATE_ENABLED)}" style="display:inline-block;padding:12px 28px;background:#4930d9;color:#fffdf0;text-decoration:none;font-weight:700;border-radius:4px;">${cardUpdate ? 'Update payment details' : 'Donate again'}</a></p>
 <p style="margin:0 0 20px;">If you've already sorted it, or you'd rather stop, there's nothing you need to do. You can also just reply to this email and we'll help.</p>
 <p style="margin:24px 0 4px;">Thank you,</p><p style="margin:0 0 20px;">Level Up</p>
 <p style="margin:0;font-size:12px;color:#666;">You're receiving this because of your monthly donation to Level Up.</p>

@@ -9,14 +9,20 @@ import { Redis } from '@upstash/redis';
 // mandateId). Safe to call repeatedly: a Redis claim plus an "already on this
 // mandate" check make repeats do nothing. Replies 200 to anything it ignores so
 // Mollie stops retrying, and 500 only when the update itself failed.
+// It is not gated by CARD_UPDATE_ENABLED: that flag only hides update-card and the UI,
+// so a payment already in flight when the flag goes off still completes.
 // Helpers are inlined on purpose (Vercel bundles each function on its own).
 
 // ---- pure-start ----
+/** A paid payment older than this is a stale replay, not a fresh card update. */
+const MAX_PAID_AGE_MS = 48 * 3_600_000;
+
 export interface CardPayment {
   status: string;
   sequenceType: string;
   customerId?: string;
   mandateId?: string;
+  paidAt?: string;
   metadata?: { purpose?: string; subscriptionId?: string } | null;
 }
 export interface CardSubscription { status: string; mandateId?: string }
@@ -28,13 +34,15 @@ export type CardUpdateDecision =
  * `subscription` must be looked up under `payment.customerId`: null means that
  * customer does not own it, which is how ownership is enforced.
  */
-export function decideCardUpdate(payment: CardPayment, subscription: CardSubscription | null): CardUpdateDecision {
+export function decideCardUpdate(payment: CardPayment, subscription: CardSubscription | null, now: Date): CardUpdateDecision {
   if (payment.status !== 'paid') return { action: 'ignore', reason: 'not-paid' };
   if (payment.sequenceType !== 'first' || payment.metadata?.purpose !== 'card-update') {
     return { action: 'ignore', reason: 'not-a-card-update' };
   }
   const subscriptionId = payment.metadata?.subscriptionId;
   if (!subscriptionId || !payment.customerId || !payment.mandateId) return { action: 'ignore', reason: 'incomplete-payment' };
+  const paidAt = payment.paidAt ? new Date(payment.paidAt).getTime() : NaN;
+  if (!Number.isFinite(paidAt) || now.getTime() - paidAt > MAX_PAID_AGE_MS) return { action: 'ignore', reason: 'stale-paid' };
   if (!subscription) return { action: 'ignore', reason: 'subscription-not-owned' };
   if (subscription.status !== 'active') return { action: 'ignore', reason: 'subscription-not-active' };
   if (subscription.mandateId === payment.mandateId) return { action: 'ignore', reason: 'already-updated' };
@@ -43,6 +51,8 @@ export function decideCardUpdate(payment: CardPayment, subscription: CardSubscri
 // ---- pure-end ----
 
 const CLAIM_TTL_SECONDS = 60 * 86400;
+/** Ignore reasons that mean a paid card update was dropped, worth a log line. */
+const WARN_REASONS = new Set(['stale-paid', 'incomplete-payment', 'subscription-not-owned', 'subscription-not-active']);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -50,7 +60,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const apiKey = process.env.MOLLIE_API_KEY;
   const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
   const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (process.env.CARD_UPDATE_ENABLED !== 'true') return res.status(404).json({ error: 'Not found' });
   if (!apiKey || !redisUrl || !redisToken) {
     console.error('[card-webhook] missing env vars');
     return res.status(500).json({ error: 'Server misconfigured' });
@@ -70,6 +79,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       sequenceType: payment.sequenceType,
       customerId: payment.customerId,
       mandateId: payment.mandateId,
+      paidAt: payment.paidAt,
       metadata: (payment.metadata as CardPayment['metadata']) ?? null,
     };
 
@@ -85,8 +95,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    const decision = decideCardUpdate(facts, subscription);
-    if (decision.action === 'ignore') return res.status(200).json({ ok: true, ignored: decision.reason });
+    const decision = decideCardUpdate(facts, subscription, new Date());
+    if (decision.action === 'ignore') {
+      if (WARN_REASONS.has(decision.reason)) {
+        console.warn(`[card-webhook] paid card-update ignored (${decision.reason}), subscription ${subscriptionId ?? 'unknown'}`);
+      }
+      return res.status(200).json({ ok: true, ignored: decision.reason });
+    }
 
     const redis = new Redis({ url: redisUrl, token: redisToken });
     const claimed = await redis.set(claimKey, '1', { nx: true, ex: CLAIM_TTL_SECONDS });
@@ -99,6 +114,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     } catch (err) {
       await redis.del(claimKey).catch(() => {});
+      console.warn(`[card-webhook] mandate update failed, subscription ${decision.subscriptionId}`);
       throw err;
     }
     console.log(`[card-webhook] subscription ${decision.subscriptionId} moved to new mandate`);

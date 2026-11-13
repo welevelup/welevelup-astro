@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { decideCardUpdate, type CardPayment, type CardSubscription } from './card-update.ts';
+import { decideCardUpdate as decide, type CardPayment, type CardSubscription } from './card-update.ts';
 
+const NOW = new Date('2026-11-10T12:00:00Z');
+const decideCardUpdate = (p: CardPayment, s: CardSubscription | null, now = NOW) => decide(p, s, now);
 const payment = (over: Partial<CardPayment> = {}): CardPayment => ({
-  status: 'paid', sequenceType: 'first', customerId: 'cst_1', mandateId: 'mdt_new',
+  status: 'paid', paidAt: '2026-11-10T11:00:00Z', sequenceType: 'first', customerId: 'cst_1', mandateId: 'mdt_new',
   metadata: { purpose: 'card-update', subscriptionId: 'sub_1' }, ...over,
 });
 const sub = (over: Partial<CardSubscription> = {}): CardSubscription => ({ status: 'active', mandateId: 'mdt_old', ...over });
@@ -39,6 +41,15 @@ test('only active subscriptions are updated', () => {
 });
 test('idempotent: already on the new mandate means nothing to do', () =>
   assert.deepEqual(decideCardUpdate(payment(), sub({ mandateId: 'mdt_new' })), { action: 'ignore', reason: 'already-updated' }));
+
+test('a paid payment older than 48 hours is a stale replay and is ignored', () => {
+  assert.deepEqual(decideCardUpdate(payment({ paidAt: '2026-11-08T11:59:00Z' }), sub()), { action: 'ignore', reason: 'stale-paid' });
+  assert.equal(decideCardUpdate(payment({ paidAt: '2026-11-08T12:01:00Z' }), sub()).action, 'update');
+});
+test('a paid payment with a missing or invalid paidAt is ignored', () => {
+  assert.equal(decideCardUpdate(payment({ paidAt: undefined }), sub()).action, 'ignore');
+  assert.equal(decideCardUpdate(payment({ paidAt: 'nope' }), sub()).action, 'ignore');
+});
 
 test('api/donor-portal/card-webhook.ts carries an identical copy of the pure block', () => {
   const grab = (path: string) => {

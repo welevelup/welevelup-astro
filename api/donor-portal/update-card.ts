@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { createMollieClient, SequenceType } from '@mollie/api-client';
+import { createMollieClient, PaymentMethod, SequenceType } from '@mollie/api-client';
+import { Redis } from '@upstash/redis';
 import { createHmac, timingSafeEqual } from 'crypto';
 
 // Starts a card update from the donor portal. Creates a Mollie "first" payment
@@ -11,8 +12,15 @@ import { createHmac, timingSafeEqual } from 'crypto';
 /** Smallest amount Mollie accepts for a verification charge on every method. */
 const VERIFICATION_AMOUNT = '0.01';
 const DEFAULT_SITE_URL = 'https://welevelup.org';
+/** Card-update attempts allowed per Mollie customer per hour. */
+export const RATE_LIMIT_MAX = 3;
+const RATE_LIMIT_WINDOW_SECONDS = 3600;
+/** Only methods that leave a reusable (recurring) mandate. */
+const RECURRING_METHODS = [PaymentMethod.creditcard, PaymentMethod.directdebit];
 
-function verifyToken<T = Record<string, unknown>>(token: string, secret: string): (T & { exp: number }) | null {
+export const isValidSubscriptionId = (id: string): boolean => /^sub_[A-Za-z0-9]+$/.test(id);
+
+export function verifyToken<T = Record<string, unknown>>(token: string, secret: string): (T & { exp: number }) | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [data, sig] = parts;
@@ -24,7 +32,7 @@ function verifyToken<T = Record<string, unknown>>(token: string, secret: string)
   }
   try {
     const payload = JSON.parse(Buffer.from(data, 'base64url').toString()) as T & { exp: number };
-    if (payload.exp < Date.now()) return null;
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp < Date.now()) return null;
     return payload;
   } catch {
     return null;
@@ -37,7 +45,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const apiKey = process.env.MOLLIE_API_KEY;
   const secret = process.env.PORTAL_SECRET;
-  if (!apiKey || !secret) {
+  const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!apiKey || !secret || !redisUrl || !redisToken) {
     console.error('[update-card] missing env vars');
     return res.status(500).json({ error: 'Server misconfigured' });
   }
@@ -47,6 +57,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const subscriptionId = typeof body?.subscriptionId === 'string' ? body.subscriptionId : undefined;
   const customerId = typeof body?.customerId === 'string' ? body.customerId : undefined;
   if (!token || !subscriptionId) return res.status(400).json({ error: 'Missing token or subscriptionId' });
+  if (!isValidSubscriptionId(subscriptionId)) return res.status(400).json({ error: 'Invalid subscriptionId' });
 
   const payload = verifyToken<{ email: string; customerIds?: string[]; mollieCustomerId?: string }>(token, secret);
   if (!payload) return res.status(401).json({ error: 'Invalid or expired link' });
@@ -58,6 +69,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
+    const redis = new Redis({ url: redisUrl, token: redisToken });
+    const rateKey = `card-update-rate:${targetCustomer}`;
+    const attempts = await redis.incr(rateKey);
+    if (attempts === 1) await redis.expire(rateKey, RATE_LIMIT_WINDOW_SECONDS);
+    if (attempts > RATE_LIMIT_MAX) return res.status(429).json({ error: 'Too many attempts, please try again later' });
+
     const mollie = createMollieClient({ apiKey });
     // Must be a live subscription of this customer: also stops a forged subscriptionId.
     const subscription = await mollie.customerSubscriptions.get(subscriptionId, { customerId: targetCustomer });
@@ -69,6 +86,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       description: 'Level Up: update payment details',
       customerId: targetCustomer,
       sequenceType: SequenceType.first,
+      method: RECURRING_METHODS,
       redirectUrl: `${siteUrl}/donor-portal/card-updated`,
       webhookUrl: `${siteUrl}/api/donor-portal/card-webhook`,
       metadata: { purpose: 'card-update', subscriptionId },

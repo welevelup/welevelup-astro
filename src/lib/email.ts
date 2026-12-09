@@ -3,6 +3,13 @@ import { Resend } from 'resend';
 const FROM = 'Level Up <no-reply@welevelup.org>';
 const LOGO_URL = 'https://welevelup.org/images/logo-email.png';
 const SITE_URL = 'https://welevelup.org';
+/**
+ * Where the failed-payment button sends a donor: the portal only while card update
+ * is live (CARD_UPDATE_ENABLED === 'true'), otherwise the existing /donate page.
+ */
+export function failedPaymentButtonUrl(cardUpdateEnabled: string | undefined): string {
+  return cardUpdateEnabled === 'true' ? `${SITE_URL}/donor-portal` : `${SITE_URL}/donate`;
+}
 
 function escapeHtml(str: string): string {
   return str
@@ -78,7 +85,7 @@ a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !im
               <img src="${LOGO_URL}" alt="Level Up Logo" width="80" style="display:inline-block;max-width:80px;margin:20px 0;" />
             </a>
           </center>
-          <p style="font-size:12px;color:#666;margin:0 0 8px;">You are receiving this email because you subscribed to Level Up's mailing list.</p>
+          <p style="font-size:12px;color:#666;margin:0 0 8px;">You're receiving this because of your monthly donation to Level Up.</p>
           <p style="font-size:12px;color:#666;margin:0 0 8px;"><strong>Our mailing address is:</strong><br>3rd Floor 86 – 90 Paul Street<br>London<br>EC2A 4NE</p>
           <p style="font-size:12px;color:#666;margin:0;"><strong>Contact us at:</strong> <a href="mailto:hello@welevelup.org" style="color:#5b4fcf;text-decoration:none;">hello@welevelup.org</a></p>
         </td></tr>
@@ -211,9 +218,9 @@ export async function sendFailedPaymentNotice({
   const html = baseTemplate(`
     <p style="margin:0 0 20px;">${greeting}</p>
     <p style="margin:0 0 20px;">We tried to process your monthly donation of <strong>£${amount}</strong> to Level Up, but the payment was unsuccessful.</p>
-    <p style="margin:0 0 20px;">This is usually caused by an expired or updated card. Mollie will automatically retry the payment over the next few days, but you can also sort it now in one click:</p>
+    <p style="margin:0 0 20px;">This is usually caused by an expired or updated card. Please update your payment details so your next donation goes through:</p>
 
-    ${ctaButton(`${SITE_URL}/donate`, 'Donate again')}
+    ${ctaButton(failedPaymentButtonUrl(process.env.CARD_UPDATE_ENABLED), process.env.CARD_UPDATE_ENABLED === 'true' ? 'Update payment details' : 'Donate again')}
 
     <p style="margin:24px 0 8px;">Thank you for your continued support.</p>
     <p style="margin:0;">Level Up</p>

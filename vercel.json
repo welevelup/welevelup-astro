@@ -7,6 +7,10 @@
     {
       "path": "/api/failed-payment-reminders",
       "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/movement-payment-status",
+      "schedule": "30 9 * * *"
     }
   ],
   "redirects": [

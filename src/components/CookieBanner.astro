@@ -2,7 +2,7 @@
 // Cookie consent banner — GDPR compliance for Meta Pixel
 ---
 <div id="cookie-banner" role="dialog" aria-label="Cookie consent" aria-modal="true" aria-describedby="cookie-desc">
-  <p id="cookie-desc">We use cookies to understand how our campaigns are performing. Do you consent?</p>
+  <p id="cookie-desc">We use cookies to understand how our campaigns are performing. Do you consent? <a href="/cookies-policy">Cookies</a> · <a href="/privacy-policy">Privacy policy</a></p>
   <div class="cookie-actions">
     <button id="cookie-accept" type="button">Accept</button>
     <button id="cookie-decline" type="button">Decline</button>
@@ -30,6 +30,9 @@
     gap: 1rem;
     flex-wrap: wrap;
   }
+
+  #cookie-banner p a { color: #CCFF33; text-decoration: underline; }
+  #cookie-banner p a:hover { color: #FFFFFF; }
 
   #cookie-banner p {
     margin: 0;

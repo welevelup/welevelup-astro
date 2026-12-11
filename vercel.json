@@ -218,11 +218,6 @@
       "permanent": true
     },
     {
-      "source": "/privacy-policy",
-      "destination": "/",
-      "permanent": true
-    },
-    {
       "source": "/send-petition",
       "destination": "/",
       "permanent": true
